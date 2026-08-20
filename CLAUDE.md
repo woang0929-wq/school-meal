@@ -59,6 +59,7 @@ python tools/사전조회.py --통계          # 사전 현황 요약
 - ✅ 웹에서 작업지시서 엑셀 다운로드(게시물 탭, 원본 양식 재현, xlsx-js-style 내장) · 원산지/피드백 저장 버튼 · 재료·조리포인트 편집은 요리사전 단위(DELTA.dicEdit/dicNew)로 저장
 - ✅ 알러지&원산지 = 영어메뉴 양식 엑셀(게시물 탭 다운로드): `tools\영어메뉴학습.py`가 2025 영어메뉴.xlsx에서 학습한 `사전\영어메뉴사전.json`(828요리: 영어명·알레르기(콤마 표기, 영양사 기입 소스)·원산지 대괄호 문구) 사용. 사전 갱신 시 학습 재실행 후 웹빌드.
 - ⚠ 작업지시서/영어메뉴 엑셀 생성은 fflate(zip)+xlsx-js-style 조합 — 수제 zip 코드는 Excel이 거부해서 폐기했음. 이 PC에서 Excel COM 자동화는 RPC 거부로 불안정.
-- ⬜ 피드백 반영 스크립트(기입분 JSON→요리사전.json 병합: feedback/dicEdit/dicNew/engEdit/etc/notice/review) · 식단표 자동 생성 (v3)
+- ✅ **기입분 자동 반영 파이프라인**: 영양사가 웹 💾백업으로 받은 JSON을 받으면 → `python tools/기입분반영.py <백업.json>` → 요리사전.json(피드백이력·재료수정·신규요리·알레르기검수) + 사전\영어메뉴사전-확정.json(영문명, AI 표시 제거·최우선) + 사전\웹기본설정.json(주의사항·식수 기본값, 모든 브라우저 공통 적용) 병합 → `python tools/웹빌드.py` → `git add -A && git commit && git push` → 배포 자동 반영. 병합된 피드백은 다음 등장 시 모든 브라우저에서 "지난 피드백"으로 표시됨. week 한정 데이터(headOv/noticeOv/etc/origin)는 병합 안 함.
+- ⬜ 식단표 자동 생성 (v3)
 - ✅ **웹 배포**: https://dalton-meal.netlify.app — GitHub `woang0929-wq/school-meal`(private) push 시 Netlify 자동 배포(Publish dir=`public`). **수정 후 반영 절차: `python tools/웹빌드.py` → `git add -A && git commit && git push`** (인증은 GCM에 저장됨). 특이사항로그.json·_debug는 .gitignore로 제외 — 절대 커밋 금지.
 - 📌 배포 계획(확정): 영양사 피드백으로 디테일 다듬기 완료 후 → **Supabase 개편**. 요구사항 = 계정별 로그인·자동 축적, **다중 학교(테넌트) + 학교 내 멀티 계정** 테이블 구조(school → account → data), 정적 호스팅 + Supabase Auth/Postgres/RLS. 핵심 작업 = DELTA 저장 계층(load/saveDelta)을 API로 교체. 구글시트 백엔드는 기각됨.

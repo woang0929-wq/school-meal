@@ -245,10 +245,14 @@ with open(VENDOR, encoding="utf-8") as f:
     sheetjs = f.read()
 with open(os.path.join(BASE, "웹", "vendor", "fflate.umd.js"), encoding="utf-8") as f:
     fflate = f.read()
+with open(os.path.join(BASE, "웹", "vendor", "supabase.umd.js"), encoding="utf-8") as f:
+    supajs = f.read()
+with open(os.path.join(BASE, "사전", "supabase설정.json"), encoding="utf-8") as f:
+    supacfg = f.read()
 with open(TEMPLATE, encoding="utf-8") as f:
     tpl = f.read()
-assert "__DATA__" in tpl and "__SHEETJS__" in tpl and "__FFLATE__" in tpl
-html = tpl.replace("__SHEETJS__", sheetjs).replace("__FFLATE__", fflate).replace("__DATA__", payload)
+assert "__DATA__" in tpl and "__SHEETJS__" in tpl and "__FFLATE__" in tpl and "__SUPABASE__" in tpl and "__SUPACFG__" in tpl
+html = tpl.replace("__SHEETJS__", sheetjs).replace("__FFLATE__", fflate).replace("__SUPABASE__", supajs).replace("__SUPACFG__", supacfg).replace("__DATA__", payload)
 with open(OUT, "w", encoding="utf-8") as f:
     f.write(html)
 print("saved:", OUT, f"({os.path.getsize(OUT)//1024}KB)")

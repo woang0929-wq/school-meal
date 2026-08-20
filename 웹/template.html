@@ -71,10 +71,11 @@
   <h1>🍱 급식 운영 에이전트</h1>
   <span class="note" id="built-note"></span>
   <span style="flex:1"></span>
-  <span class="note">기입 내용은 이 브라우저에만 저장됩니다 — 주기적으로 백업하세요</span>
+  <span class="note" id="sync-status"></span>
   <button class="btn ghost sm" onclick="exportDelta()">💾 백업</button>
   <button class="btn ghost sm" onclick="document.getElementById('imp').click()">📂 복원</button>
   <input type="file" id="imp" accept=".json" style="display:none" onchange="importDelta(this)">
+  <button class="btn ghost sm" id="logout-btn" style="display:none" onclick="doLogout()">로그아웃</button>
 </header>
 <nav class="no-print">
   <button id="tab-menu" class="on" onclick="go('menu')">📋 식단표</button>
@@ -82,12 +83,27 @@
   <button id="tab-out" onclick="go('out')">📤 게시물</button>
   <button id="tab-dic" onclick="go('dic')">📖 요리사전</button>
 </nav>
+<div id="auth-overlay" style="position:fixed; inset:0; background:var(--bg); z-index:100; display:flex; align-items:center; justify-content:center">
+  <div class="card" style="width:360px; padding:26px">
+    <h2 style="font-size:18px; margin-bottom:4px">🍱 급식 운영 에이전트</h2>
+    <p class="muted" style="margin-bottom:14px">학교 계정으로 로그인하세요. 기입 내용은 학교 DB에 자동 저장됩니다.</p>
+    <input id="auth-email" placeholder="이메일" style="width:100%; margin-bottom:6px">
+    <input id="auth-pw" type="password" placeholder="비밀번호" style="width:100%; margin-bottom:12px"
+      onkeydown="if(event.key==='Enter')doLogin()">
+    <div class="row">
+      <button class="btn" onclick="doLogin()">로그인</button>
+      <button class="btn ghost" onclick="doSignup()">회원가입</button>
+    </div>
+    <p id="auth-msg" style="margin-top:10px; font-size:12.5px; color:var(--warn)"></p>
+  </div>
+</div>
 <main id="main"></main>
 <footer>
   ⚠️ 알레르기·원산지 표기는 과거 작업지시서에서 자동 학습한 <b>초안</b>입니다. 게시 전 반드시 검수하세요(요리사전 탭에서 '확인' 처리).
 </footer>
 <script>__SHEETJS__</script>
 <script>__FFLATE__</script>
+<script>__SUPABASE__</script>
 <script id="data" type="application/json">__DATA__</script>
 <script>
 "use strict";
@@ -122,10 +138,10 @@ DELTA.headCfg = Object.assign({}, CFG.headCfg || {}, DELTA.headCfg);
 DELTA.noticeDefault = Object.assign({}, CFG.noticeDefault || {}, DELTA.noticeDefault);
 buildIndex();  // 직접 등록한 요리(dicNew) 반영
 const headDefault = t => DELTA.headCfg[t] !== undefined ? DELTA.headCfg[t] : DEFAULT_HEAD[t];
-const saveDelta = () => localStorage.setItem(LS, JSON.stringify(DELTA));
+const saveDelta = () => { localStorage.setItem(LS, JSON.stringify(DELTA)); scheduleSync(); };
 let UP_MONTHS = {};
 try{ const raw = localStorage.getItem(LS_MONTHS); if(raw) UP_MONTHS = JSON.parse(raw); }catch(e){}
-const saveMonths = () => localStorage.setItem(LS_MONTHS, JSON.stringify(UP_MONTHS));
+const saveMonths = () => { localStorage.setItem(LS_MONTHS, JSON.stringify(UP_MONTHS)); scheduleSync(); };
 
 const rkey = d => `${d.n}|${d.m}|${d.t}`;
 const getAl = d => { const r = DELTA.review[rkey(d)]; return r && r.al !== undefined ? r.al : d.al; };
@@ -1242,7 +1258,127 @@ function render(){
   document.getElementById("main").innerHTML = v[cur]();
 }
 document.getElementById("built-note").textContent = `사전 ${DATA.dic.length}항목 · ${DATA.built} 빌드`;
-render();
+
+/* ================= Supabase 로그인 + 학교 DB 자동 저장 ================= */
+const SUPA_CFG = __SUPACFG__;
+const supa = window.supabase.createClient(SUPA_CFG.url, SUPA_CFG.key);
+let SCHOOL_ID = null;
+let _lastPushed = {};
+let _syncTimer = null;
+const SYNC_STORES = ["feedback","review","dicEdit","dicNew","engEdit","etc","notice","headCfg","headOv","noticeDefault","noticeOv"];
+
+function setSync(t, warn){
+  const el = document.getElementById("sync-status");
+  if(el){ el.textContent = t; el.style.color = warn ? "#ffb3a7" : ""; }
+}
+function authMsg(t){ const el = document.getElementById("auth-msg"); if(el) el.textContent = t; }
+
+async function doLogin(){
+  const email = document.getElementById("auth-email").value.trim();
+  const pw = document.getElementById("auth-pw").value;
+  if(!email || !pw){ authMsg("이메일과 비밀번호를 입력하세요."); return; }
+  authMsg("로그인 중…");
+  const { error } = await supa.auth.signInWithPassword({email, password: pw});
+  if(error) authMsg("로그인 실패: " + (error.message.includes("Invalid") ? "이메일 또는 비밀번호가 다릅니다." : error.message));
+}
+async function doSignup(){
+  const email = document.getElementById("auth-email").value.trim();
+  const pw = document.getElementById("auth-pw").value;
+  if(!email || !pw){ authMsg("이메일과 비밀번호를 입력하세요."); return; }
+  if(pw.length < 6){ authMsg("비밀번호는 6자 이상이어야 합니다."); return; }
+  authMsg("가입 중…");
+  const { data, error } = await supa.auth.signUp({email, password: pw});
+  if(error){ authMsg("가입 실패: " + error.message); return; }
+  if(data.user && !data.session) authMsg("가입 완료 — 이메일 인증 후 로그인하세요.");
+}
+async function doLogout(){
+  await pushDirty();
+  await supa.auth.signOut();
+  location.reload();
+}
+
+async function serverLoad(){
+  const { data: prof, error: e1 } = await supa.from("profiles").select("school_id").single();
+  if(e1 || !prof){ setSync("⚠ 학교 배정 없음 — 관리자 문의", true); return false; }
+  SCHOOL_ID = prof.school_id;
+  const { data: rows, error: e2 } = await supa.from("school_data").select("store,value");
+  if(e2){ setSync("⚠ 데이터 로드 실패", true); return false; }
+  const server = {};
+  (rows || []).forEach(r => server[r.store] = r.value);
+  const localHasData = SYNC_STORES.some(st => DELTA[st] && Object.keys(DELTA[st]).length) || Object.keys(UP_MONTHS || {}).length;
+  if((rows || []).length === 0 && localHasData){
+    _lastPushed = {};             // 첫 로그인: 이 브라우저 데이터를 학교 DB로 이전
+    await pushDirty();
+  } else {
+    SYNC_STORES.forEach(st => { if(server[st] !== undefined) DELTA[st] = server[st]; });
+    if(server.months) UP_MONTHS = server.months;
+    _lastPushed = {};
+    SYNC_STORES.forEach(st => _lastPushed[st] = JSON.stringify(DELTA[st] || {}));
+    _lastPushed.months = JSON.stringify(UP_MONTHS || {});
+    localStorage.setItem(LS, JSON.stringify(DELTA));
+    localStorage.setItem(LS_MONTHS, JSON.stringify(UP_MONTHS || {}));
+  }
+  // 빌드에 내장된 공통 기본값 재병합 (서버·로컬 수정이 우선)
+  DELTA.headCfg = Object.assign({}, CFG.headCfg || {}, DELTA.headCfg);
+  DELTA.noticeDefault = Object.assign({}, CFG.noticeDefault || {}, DELTA.noticeDefault);
+  return true;
+}
+
+function scheduleSync(){
+  if(!SCHOOL_ID) return;
+  setSync("저장 중…");
+  clearTimeout(_syncTimer);
+  _syncTimer = setTimeout(pushDirty, 1200);
+}
+async function pushDirty(){
+  if(!SCHOOL_ID) return;
+  const ups = [];
+  SYNC_STORES.forEach(st => {
+    const cur = JSON.stringify(DELTA[st] || {});
+    if(cur !== _lastPushed[st]) ups.push({school_id: SCHOOL_ID, store: st, value: JSON.parse(cur), updated_at: new Date().toISOString()});
+  });
+  const ms = JSON.stringify(UP_MONTHS || {});
+  if(ms !== _lastPushed.months) ups.push({school_id: SCHOOL_ID, store: "months", value: JSON.parse(ms), updated_at: new Date().toISOString()});
+  if(!ups.length){ setSync("저장됨 ✓"); return; }
+  const { error } = await supa.from("school_data").upsert(ups);
+  if(error){ setSync("⚠ 저장 실패 — 네트워크 확인 후 다시 시도됩니다", true); return; }
+  ups.forEach(u => _lastPushed[u.store] = JSON.stringify(u.value));
+  setSync("저장됨 ✓");
+}
+document.addEventListener("visibilitychange", () => { if(document.visibilityState === "hidden") pushDirty(); });
+
+// 부팅: 로그인 상태에 따라 게이트
+async function applyAuthState(session){
+  const ov = document.getElementById("auth-overlay");
+  const lb = document.getElementById("logout-btn");
+  if(session){
+    if(SCHOOL_ID) return;   // 이미 로드됨 (토큰 갱신 등 중복 이벤트 무시)
+    setSync("불러오는 중…");
+    const ok = await serverLoad();
+    ov.style.display = "none";
+    lb.style.display = "";
+    render();
+    if(ok) setSync("저장됨 ✓");
+  } else {
+    SCHOOL_ID = null;
+    ov.style.display = "flex";
+    lb.style.display = "none";
+  }
+}
+// 시작 시 세션을 직접 확인 (이벤트 수신에만 의존하지 않음) + 재시도 방어
+async function bootAuth(){
+  try{
+    const { data } = await supa.auth.getSession();
+    await applyAuthState(data.session);
+  }catch(e){ console.error("bootAuth 실패:", e); }
+}
+bootAuth();
+setTimeout(() => { if(!SCHOOL_ID && document.getElementById("auth-overlay").style.display !== "flex") bootAuth(); }, 2000);
+// 이후 로그인/로그아웃 변화 반영 (콜백 안 await 교착 방지 위해 setTimeout 분리)
+supa.auth.onAuthStateChange((event, session) => {
+  if(event === "INITIAL_SESSION") return;
+  setTimeout(() => applyAuthState(session), 0);
+});
 </script>
 </body>
 </html>
