@@ -72,9 +72,6 @@
   <span class="note" id="built-note"></span>
   <span style="flex:1"></span>
   <span class="note" id="sync-status"></span>
-  <button class="btn ghost sm" onclick="exportDelta()">💾 백업</button>
-  <button class="btn ghost sm" onclick="document.getElementById('imp').click()">📂 복원</button>
-  <input type="file" id="imp" accept=".json" style="display:none" onchange="importDelta(this)">
   <button class="btn ghost sm" id="logout-btn" style="display:none" onclick="doLogout()">로그아웃</button>
 </header>
 <nav class="no-print">
@@ -82,6 +79,7 @@
   <button id="tab-week" onclick="go('week')">📅 주간 마스터</button>
   <button id="tab-out" onclick="go('out')">📤 게시물</button>
   <button id="tab-dic" onclick="go('dic')">📖 요리사전</button>
+  <button id="tab-admin" style="display:none" onclick="go('admin')">⚙️ 관리자</button>
 </nav>
 <div id="auth-overlay" style="position:fixed; inset:0; background:var(--bg); z-index:100; display:flex; align-items:center; justify-content:center">
   <div class="card" style="width:360px; padding:26px">
@@ -1265,9 +1263,72 @@ function importDelta(input){
   rd.readAsText(f, "utf-8");
 }
 
+/* ================= 관리자 ================= */
+let _adminCache = null;
+function viewAdmin(){
+  loadAdminData();
+  return `<div class="card"><h2>⚙️ 관리자 — 계정·학교 관리</h2>
+    <p class="muted">회원가입한 계정에 학교를 배정하면 그 계정이 해당 학교 데이터로 접속합니다.</p>
+    <div id="admin-body"><p class="muted">불러오는 중…</p></div>
+  </div>`;
+}
+async function loadAdminData(){
+  const [profs, schools] = await Promise.all([
+    supa.from("profiles").select("user_id, email, role, school_id, created_at").order("created_at"),
+    supa.from("schools").select("id, slug, name").order("name"),
+  ]);
+  const el = document.getElementById("admin-body");
+  if(!el) return;
+  if(profs.error || schools.error){
+    el.innerHTML = `<div class="warnbox">로드 실패: ${esc((profs.error||schools.error).message)} — DB 마이그레이션(SQL)이 실행됐는지 확인하세요.</div>`;
+    return;
+  }
+  _adminCache = {profs: profs.data, schools: schools.data};
+  const schoolName = id => { const sc = schools.data.find(x=>x.id===id); return sc ? sc.name : null; };
+  el.innerHTML = `
+    <span class="sec">계정 목록 (${profs.data.length})</span>
+    <div style="overflow-x:auto"><table>
+      <tr><th>이메일</th><th>역할</th><th>소속 학교</th><th>배정</th></tr>
+      ${profs.data.map(pr=>`<tr>
+        <td>${esc(pr.email||"(이메일 없음)")}</td>
+        <td>${pr.role==="admin"?'<b>관리자</b>':"영양사"}</td>
+        <td>${pr.school_id ? esc(schoolName(pr.school_id)||"?") : '<span class="badge new">미배정</span>'}</td>
+        <td><div class="row">
+          <select id="as-${pr.user_id}">
+            <option value="">미배정</option>
+            ${schools.data.map(sc=>`<option value="${sc.id}" ${sc.id===pr.school_id?"selected":""}>${esc(sc.name)}</option>`).join("")}
+          </select>
+          <button class="btn sm" onclick="assignSchool('${pr.user_id}')">저장</button>
+        </div></td>
+      </tr>`).join("")}
+    </table></div>
+    <span class="sec">학교 추가</span>
+    <div class="row">
+      <input id="ns-name" placeholder="학교 이름 (예: 달튼)" style="width:180px">
+      <input id="ns-slug" placeholder="영문 코드 (예: dalton)" style="width:150px">
+      <button class="btn sm" onclick="addSchool()">추가</button>
+    </div>
+    <p class="muted" style="margin-top:8px">※ 배정을 바꾸면 해당 계정은 새로고침 후 새 학교 데이터로 접속됩니다.</p>`;
+}
+async function assignSchool(userId){
+  const sel = document.getElementById("as-" + userId);
+  const val = sel.value || null;
+  const { error } = await supa.from("profiles").update({school_id: val}).eq("user_id", userId);
+  if(error){ alert("배정 실패: " + error.message); return; }
+  loadAdminData();
+}
+async function addSchool(){
+  const name = document.getElementById("ns-name").value.trim();
+  const slug = document.getElementById("ns-slug").value.trim().toLowerCase();
+  if(!name || !/^[a-z0-9-]+$/.test(slug)){ alert("학교 이름과 영문 코드(소문자·숫자·하이픈)를 입력하세요."); return; }
+  const { error } = await supa.from("schools").insert({name, slug});
+  if(error){ alert("추가 실패: " + error.message); return; }
+  loadAdminData();
+}
+
 /* ================= render ================= */
 function render(){
-  const v = {menu:viewMenu, week:viewWeek, out:viewOut, dic:viewDic};
+  const v = {menu:viewMenu, week:viewWeek, out:viewOut, dic:viewDic, admin:viewAdmin};
   document.getElementById("main").innerHTML = v[cur]();
 }
 document.getElementById("built-note").textContent = `사전 ${DATA.dic.length}항목 · ${DATA.built} 빌드`;
@@ -1280,6 +1341,7 @@ const SUPA_CFG = {
 ;
 const supa = window.supabase.createClient(SUPA_CFG.url, SUPA_CFG.key);
 let SCHOOL_ID = null;
+let MY_ROLE = null;
 let _lastPushed = {};
 let _syncTimer = null;
 const SYNC_STORES = ["feedback","review","dicEdit","dicNew","engEdit","etc","notice","headCfg","headOv","noticeDefault","noticeOv"];
@@ -1315,8 +1377,11 @@ async function doLogout(){
 }
 
 async function serverLoad(){
-  const { data: prof, error: e1 } = await supa.from("profiles").select("school_id").single();
-  if(e1 || !prof){ setSync("⚠ 학교 배정 없음 — 관리자 문의", true); return false; }
+  const { data: me } = await supa.auth.getUser();
+  const { data: prof, error: e1 } = await supa.from("profiles").select("school_id, role").eq("user_id", me.user.id).single();
+  if(e1 || !prof){ setSync("⚠ 프로필 없음 — 관리자 문의", true); return "no-profile"; }
+  MY_ROLE = prof.role;
+  if(!prof.school_id) return "pending";   // 학교 미배정 — 관리자 배정 대기
   SCHOOL_ID = prof.school_id;
   const { data: rows, error: e2 } = await supa.from("school_data").select("store,value");
   if(e2){ setSync("⚠ 데이터 로드 실패", true); return false; }
@@ -1372,14 +1437,31 @@ async function applyAuthState(session){
     if(SCHOOL_ID) return;   // 이미 로드됨 (토큰 갱신 등 중복 이벤트 무시)
     setSync("불러오는 중…");
     const ok = await serverLoad();
+    if(ok === "pending"){
+      lb.style.display = "";
+      if(MY_ROLE === "admin"){   // 관리자는 학교 미배정이어도 관리자 화면 사용 가능
+        ov.style.display = "none";
+        document.getElementById("tab-admin").style.display = "";
+        cur = "admin"; render();
+        setSync("관리자 모드");
+      } else {
+        ov.style.display = "flex";
+        authMsg("가입 완료! 관리자가 학교를 배정하면 이용할 수 있어요. 배정 후 새로고침하세요.");
+        setSync("학교 배정 대기", true);
+      }
+      return;
+    }
+    if(ok === "no-profile"){ ov.style.display = "flex"; authMsg("계정 정보를 불러오지 못했습니다. 관리자에게 문의하세요."); return; }
     ov.style.display = "none";
     lb.style.display = "";
+    if(MY_ROLE === "admin") document.getElementById("tab-admin").style.display = "";
     render();
     if(ok) setSync("저장됨 ✓");
   } else {
-    SCHOOL_ID = null;
+    SCHOOL_ID = null; MY_ROLE = null;
     ov.style.display = "flex";
     lb.style.display = "none";
+    document.getElementById("tab-admin").style.display = "none";
   }
 }
 // 시작 시 세션을 직접 확인 (이벤트 수신에만 의존하지 않음) + 재시도 방어
