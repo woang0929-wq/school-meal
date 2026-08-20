@@ -237,7 +237,7 @@ with open(OUT, "w", encoding="utf-8") as f:
 print("saved:", OUT, f"({os.path.getsize(OUT)//1024}KB)")
 
 # 배포용 사본 (Netlify Drop 등 정적 호스팅용 — index.html 이름이어야 주소 루트에서 열림)
-DEPLOY = os.path.join(BASE, "배포")
+DEPLOY = os.path.join(BASE, "public")
 os.makedirs(DEPLOY, exist_ok=True)
 with open(os.path.join(DEPLOY, "index.html"), "w", encoding="utf-8") as f:
     f.write(html)
