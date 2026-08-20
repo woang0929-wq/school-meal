@@ -37,6 +37,7 @@ for d in DIC_FULL:
         "ing": d["재료및분량(최신원문)"], "pt": d["전처리조리포인트(최신)"],
         "pp": d["1인환산"], "al": d["알레르기초안"], "og": d["원산지대상"],
         "sv": d["배식지침"], "hist": [x["date"] for x in d["_history"] if x.get("date")],
+        "fb": (d.get("피드백이력") or [])[-5:],
     })
 print(f"사전 {len(dic)}항목")
 
@@ -218,9 +219,25 @@ if os.path.exists(AI_PATH):
         e["en"] = en
         e["ai"] = True
         ai_added += 1
-print(f"영어메뉴사전 {len(eng)}개 (AI 보완 {ai_added}개 포함)")
+FIX_PATH = os.path.join(BASE, "사전", "영어메뉴사전-확정.json")
+fix_n = 0
+if os.path.exists(FIX_PATH):
+    with open(FIX_PATH, encoding="utf-8") as f:
+        fix_map = json.load(f)
+    for k, en in fix_map.items():
+        e = eng.setdefault(k, {"en": "", "al": "", "origin": []})
+        e["en"] = en
+        e.pop("ai", None)   # 영양사 확정 → AI 표시 제거
+        fix_n += 1
+print(f"영어메뉴사전 {len(eng)}개 (AI 보완 {ai_added}개, 확정 {fix_n}개)")
 
-data = {"dic": dic, "months": months, "eng": eng, "built": datetime.date.today().isoformat()}
+CFG_PATH = os.path.join(BASE, "사전", "웹기본설정.json")
+cfg = {}
+if os.path.exists(CFG_PATH):
+    with open(CFG_PATH, encoding="utf-8") as f:
+        cfg = json.load(f)
+
+data = {"dic": dic, "months": months, "eng": eng, "cfg": cfg, "built": datetime.date.today().isoformat()}
 payload = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
 print(f"데이터 {len(payload)//1024}KB")
 

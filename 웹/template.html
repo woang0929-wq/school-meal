@@ -116,6 +116,10 @@ let DELTA = {feedback:{}, review:{}, headCfg:{}, headOv:{}};
 try{ const raw = localStorage.getItem(LS); if(raw) DELTA = Object.assign(DELTA, JSON.parse(raw)); }catch(e){}
 DELTA.headCfg = DELTA.headCfg || {}; DELTA.headOv = DELTA.headOv || {};
 DELTA.dicEdit = DELTA.dicEdit || {}; DELTA.dicNew = DELTA.dicNew || {}; DELTA.notice = DELTA.notice || {}; DELTA.engEdit = DELTA.engEdit || {}; DELTA.etc = DELTA.etc || {}; DELTA.noticeDefault = DELTA.noticeDefault || {}; DELTA.noticeOv = DELTA.noticeOv || {};
+// 서버에 병합된 공통 기본값(웹기본설정) — 로컬 수정이 있으면 로컬 우선
+const CFG = DATA.cfg || {};
+DELTA.headCfg = Object.assign({}, CFG.headCfg || {}, DELTA.headCfg);
+DELTA.noticeDefault = Object.assign({}, CFG.noticeDefault || {}, DELTA.noticeDefault);
 buildIndex();  // 직접 등록한 요리(dicNew) 반영
 const headDefault = t => DELTA.headCfg[t] !== undefined ? DELTA.headCfg[t] : DEFAULT_HEAD[t];
 const saveDelta = () => localStorage.setItem(LS, JSON.stringify(DELTA));
@@ -202,6 +206,9 @@ function saveFeedback(fkey, uid){
 }
 function pastFeedback(curKey, r){
   const out = [];
+  // 요리사전에 영구 반영된 피드백 이력
+  if(r.dict && r.dict.fb) r.dict.fb.forEach(x=>{ if(x.date < curKey) out.push({wk: x.date, text: x.text}); });
+  // 이 브라우저에서 기입한 이전 주 피드백 (아직 사전에 병합 전인 것)
   Object.entries(DELTA.feedback).forEach(([k, v])=>{
     if(!v || k.startsWith("origin|")) return;
     const p = k.split("|");
@@ -209,7 +216,9 @@ function pastFeedback(curKey, r){
     const wk = p[0], m = p[2], t = p[3], n = p.slice(4).join("|");
     if(n === r.n && m === r.m && t === r.t && wk < curKey) out.push({wk, text: v});
   });
-  return out.sort((a,b)=>b.wk.localeCompare(a.wk)).slice(0, 3);
+  const seen = new Set();
+  return out.filter(x=>{ const k = x.wk+"|"+x.text; if(seen.has(k)) return false; seen.add(k); return true; })
+    .sort((a,b)=>b.wk.localeCompare(a.wk)).slice(0, 3);
 }
 function normalizeIng(text){
   // 한 줄에 여러 재료가 콤마로 묶인 경우 줄로 분리 (숫자가 있는 구간 기준)
