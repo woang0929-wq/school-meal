@@ -844,6 +844,44 @@ function viewOut(){
       </div>`;}).join("")}
       <p class="muted">※ 비건·코셔·글루텐프리는 주간 마스터의 해당 요리 카드에서 기입합니다.</p>
     </div>`; })()}
+    ${(()=>{ // ---- 보존식 기록표 기입 ----
+      const cfg = presCfg();
+      window._etcBuf.pres = JSON.parse(JSON.stringify((DELTA.etc[w.key]||{}).pres || {}));
+      window._presCfgBuf = JSON.parse(JSON.stringify(cfg));
+      const cell = (i, meal, side, ph) => {
+        const key = `${i}|${meal}|${side}`;
+        return `<textarea rows="1" style="min-height:34px; background:var(--edit)" placeholder="${ph}"
+          oninput='window._etcBuf.pres[${JSON.stringify(key)}]=this.value'>${esc(presMenu(w, rows, i, meal, side))}</textarea>`;
+      };
+      let bodyRows = "";
+      for(let i=0;i<5;i++){
+        if(!rows.some(r=>r.d===i)) continue;
+        bodyRows += `<tr><td style="width:44px"><b>${DAYS[i]}</b><br><span class="muted">${esc(w.dates[i]||"")}</span></td>
+          <td>${cell(i,"조식",0,"조식 식단")}</td>
+          <td>${cell(i,"중식",0,"중식 한식")}</td>
+          <td>${cell(i,"중식",1,"중식 양식")}</td>
+          <td>${cell(i,"석식",0,"석식 식단")}</td></tr>`;
+      }
+      return `<div class="card no-print">
+        <div class="row" style="margin-bottom:8px">
+          <h2 style="margin:0">보존식 기록표 <span class="muted">각 끼니 식사를 일주일간 보관 — 작업지시서 각 시트 맨 아래에 들어갑니다</span></h2>
+          <span style="flex:1"></span>
+          <button class="btn" onclick="savePres('${esc(w.key)}')">저장</button>
+        </div>
+        <div class="row" style="margin-bottom:8px; align-items:flex-start">
+          <label style="flex:1; min-width:260px">관리기준 <span class="muted">(저장하면 매주 유지)</span>
+            <textarea rows="2" style="min-height:44px; background:var(--edit)" placeholder="예: -18℃ 이하에서 144시간(7일) 이상 보관 후 폐기"
+              oninput='window._presCfgBuf.std=this.value'>${esc(cfg.std||"")}</textarea></label>
+          ${["조식","중식","석식"].map(m=>`<label>${m} 시간
+            <input value="${esc(presTime(m))}" style="width:70px; background:var(--edit)"
+              oninput='window._presCfgBuf.time=window._presCfgBuf.time||{};window._presCfgBuf.time[${JSON.stringify(m)}]=this.value'></label>`).join("")}
+        </div>
+        <div style="overflow-x:auto"><table>
+          <tr><th>요일</th><th>조식</th><th>중식 (한식)</th><th>중식 (양식)</th><th>석식</th></tr>
+          ${bodyRows}
+        </table></div>
+        <p class="muted" style="margin-top:6px">※ 식단명은 그 날 식단표 기본 메뉴가 자동으로 채워져 있고, 고치면 기입값이 우선합니다. 보존일·폐기일(7일 후)은 자동, 온도·담당자는 인쇄 후 수기 기입란으로 비워둡니다.</p>
+      </div>`; })()}
   <div class="card no-print">
     <div class="row" style="margin-bottom:8px">
       <h2 style="margin:0">주의사항 <span class="muted">작업지시서 노란 칸 · 저장하면 매주 기본값으로 유지</span></h2>
@@ -892,6 +930,12 @@ function saveEtcItem(wk, key, uid){
   saveDelta(); render();
   toast("저장되었습니다 (작업지시서 반영)");
 }
+function savePres(wk){
+  DELTA.etc[wk] = JSON.parse(JSON.stringify(window._etcBuf || {}));
+  DELTA.etc._pres = JSON.parse(JSON.stringify(window._presCfgBuf || {}));
+  saveDelta(); render();
+  toast("보존식 기록표가 저장되었습니다 (작업지시서 반영)");
+}
 function saveEtc(wk){
   DELTA.etc[wk] = JSON.parse(JSON.stringify(window._etcBuf || {}));
   saveDelta(); render();
@@ -929,6 +973,26 @@ const SHEET_BLOCKS = {
   "석식": [["석식","석식"]],
 };
 const HF_RIGHT = {"조식":"조식, 초등간식, 메인", "중식":"중식(양식,한식), Kinder, 비건", "석식":"석식"};
+
+/* ---------- 보존식 기록표 (식중독 대비 — 그 끼니 식사를 일주일간 보관) ---------- */
+const PRES_TIME_DEFAULT = {"조식":"07:30", "중식":"11:30", "석식":"17:30"};
+const presCfg = () => Object.assign({std:"", time:{}}, DELTA.etc._pres || {});
+const presTime = meal => (presCfg().time||{})[meal] || PRES_TIME_DEFAULT[meal];
+// 식단명 기본값: 그 날 그 끼니의 기본 식단 (중식은 좌=한식·기본반찬 / 우=양식)
+function presMenuDefault(rows, i, meal, side){
+  let t;
+  if(meal === "중식") t = side === 0 ? ["한식","기본반찬"] : ["양식"];
+  else t = side === 0 ? [meal] : [];
+  const items = rows.filter(r=>r.d===i && r.m===meal && t.includes(r.t) && !isNoteRow(r.n));
+  return items.map(r=>r.n).join("/");
+}
+// 기입값 우선, 없으면 기본값
+function presMenu(w, rows, i, meal, side){
+  const ov = ((DELTA.etc[w.key]||{}).pres || {})[`${i}|${meal}|${side}`];
+  return ov !== undefined ? ov : presMenuDefault(rows, i, meal, side);
+}
+const KDAY = ["월요일","화요일","수요일","목요일","금요일","토요일","일요일"];
+const presDateStr = dt => `${dt.getFullYear()}년 ${dt.getMonth()+1}월 ${dt.getDate()}일 ${KDAY[(dt.getDay()+6)%7]}`;
 
 function buildWorkOrderWb(){
   const w = findWeek();
@@ -1002,6 +1066,24 @@ function buildWorkOrderWb(){
           }
         });
         aoa.push(["","",""]); styles.push([null,null,null]); heights.push(14);
+      }
+      // ---- 보존식 기록표 (샘플 양식 재현: 한 줄 띄우고 시트 맨 아래) ----
+      {
+        const P = {...base, font:{name:"맑은 고딕",sz:14}};
+        const PT = {...base, font:{name:"맑은 고딕",sz:16,bold:true}, fill:{fgColor:{rgb:"D9D9D9"}}};
+        const PL = {...base, font:{name:"맑은 고딕",sz:14}, alignment:{vertical:"center",horizontal:"left",wrapText:true}};
+        const pdt = new Date(w.key+"T00:00:00"); pdt.setDate(pdt.getDate()+i);
+        const pdt7 = new Date(pdt); pdt7.setDate(pdt7.getDate()+7);   // 일주일 후 같은 시간까지 보관
+        const tstr = `시간| ${presTime(meal)}`;
+        const M = (c1,c2)=>merges.push({s:{r:aoa.length,c:c1},e:{r:aoa.length,c:c2}});
+        M(0,2); aoa.push([`보존식 기록표 (${meal})`,"",""]); styles.push([PT,PT,PT]); heights.push(24);
+        M(1,2); aoa.push(["보존일", presDateStr(pdt), ""]); styles.push([P,P,P]); heights.push(22);
+        aoa.push(["", "온도|", tstr]); styles.push([P,PL,PL]); heights.push(22);
+        aoa.push(["식단명", presMenu(w,rows,i,meal,0), meal==="중식" ? presMenu(w,rows,i,meal,1) : ""]);
+        styles.push([P,P,P]); heights.push(56);
+        aoa.push(["담당자", "", tstr]); styles.push([P,P,PL]); heights.push(22);
+        M(1,2); aoa.push(["폐기일", presDateStr(pdt7), ""]); styles.push([P,P,P]); heights.push(22);
+        M(1,2); aoa.push(["관리기준", presCfg().std || "", ""]); styles.push([P,P,P]); heights.push(56);
       }
       const ws = XLSX.utils.aoa_to_sheet(aoa);
       ws["!cols"] = [{wch:28.8},{wch:52.8},{wch:58.4}];
