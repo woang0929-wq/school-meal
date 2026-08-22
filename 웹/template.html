@@ -850,7 +850,7 @@ function viewOut(){
       window._presCfgBuf = JSON.parse(JSON.stringify(cfg));
       const cell = (i, meal, side, ph) => {
         const key = `${i}|${meal}|${side}`;
-        return `<textarea rows="1" style="min-height:34px; background:var(--edit)" placeholder="${ph}"
+        return `<textarea rows="5" style="min-height:100px; background:var(--edit)" placeholder="${ph}"
           oninput='window._etcBuf.pres[${JSON.stringify(key)}]=this.value'>${esc(presMenu(w, rows, i, meal, side))}</textarea>`;
       };
       let bodyRows = "";
