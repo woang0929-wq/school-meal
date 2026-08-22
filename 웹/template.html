@@ -180,12 +180,17 @@ function alInfo(name, dict){
   if(direct && direct.al) return {al: direct.al, src: "기록", alt: direct.alv};
   const e = engLookup(name);
   if(e && e.al) return {al: e.al, src: "추정", from: e.en || ""};
-  // 원본에 요리는 실렸는데 번호가 없다 = 영양사가 해당 없음으로 판단한 것
+  // 기재가 없으면 재료 기반 자동 추정값을 학교 번호로 변환해 채운다 (영양사 검수로 다듬는 전제)
+  const dr = alDraftConv(dict);
+  if(dr) return {al: dr, src: "자동"};
   if(direct && direct.rec) return {al: "", src: "없음"};
   return {al: "", src: "미기입"};
 }
 const getAl = d => alInfo(d.n, d).al;
-const alDraft = d => d && d.al ? d.al : "";   // 기계 초안 — 참고 표시 전용
+const alDraft = d => d && d.al ? d.al : "";   // 재료 기반 자동 초안 (표준 번호로 생성됨)
+// 초안은 표준 번호 기준 → 학교 번호로 변환해서 사용 (1~6은 동일)
+const AL_STD2SCH = {7:12, 8:9, 9:10, 10:17, 11:14, 12:15, 13:19, 14:8, 15:16, 16:18, 17:11, 18:13, 19:7};
+const alDraftConv = d => alList(alDraft(d)).map(x=>String(AL_STD2SCH[+x]||+x)).sort((a,b)=>a-b).join(",");
 const getState = d => { const r = DELTA.review[rkey(d)]; return r && r.state ? r.state : "미검수"; };
 
 function MONTHS(){
@@ -699,7 +704,7 @@ function viewWeek(){
     const eff = effEng(u.r.n);
     if(isNoteRow(u.r.n)) return;   // 식수·휴무 등 비요리 행은 수정 대상 아님
     const ai = alInfo(u.r.n, u.r.dict);
-    if(ai.src === "미기입" || ai.src === "추정" || ai.src === "초안확인" || (ai.src === "기록" && ai.alt))
+    if(ai.alt || ai.src === "초안확인")
       fixAl.push({...u, ai});
     if(u.r.level==="신규" && DELTA.dicEdit[fkDK(fk0)]===undefined) fixNew.push(u);
     else if(u.r.level==="이름만") fixQty.push(u);
@@ -794,7 +799,7 @@ function viewOut(){
     <span style="flex:1"></span>
     <button class="btn" onclick="downloadWorkOrder()">📥 작업지시서 (엑셀)</button>
     <button class="btn" onclick="downloadEngMenu()">📥 알러지&원산지 (엑셀)</button></div>
-    <p class="muted" style="margin-top:6px">알레르기 번호는 <b>영양사 검수값 → 영어메뉴 원본 기재값</b> 순으로 표기됩니다(기계 추정치는 쓰지 않음) · 작업지시서에는 알레르기 번호가 들어가지 않습니다.</p></div>
+    <p class="muted" style="margin-top:6px">알레르기 번호는 <b>영양사 검수값 → 원본 기재값 → 재료 기반 자동 추정</b> 순으로 표기됩니다 · 작업지시서에는 알레르기 번호가 들어가지 않습니다.</p></div>
   <div class="card" id="menu-area">
     <h2>주간 식단표 (${w.key} ~) <span class="muted">요리명 옆 숫자 = 알레르기 유발물질 번호</span></h2>
     <div style="overflow-x:auto">${menuT}</div>
@@ -1317,11 +1322,12 @@ function dicDetail(d){
      const srcTxt = {검수:"영양사 검수값", 기록:"영어메뉴 원본 기재값",
        추정:`표기가 다른 <b>${esc(ai.from||"")}</b>에서 가져온 추정값`,
        초안확인:`<span style="color:var(--warn)">예전 기계 추정값 ${esc(alList(ai.saved).join(","))}이 저장돼 있어 원본 기재값 ${esc(ai.rec||"")}을 대신 사용 중 — 확인 필요</span>`,
+       자동:"재료 기반 자동 추정값 (학교 번호로 변환됨 · 틀리면 위 칸에서 수정)",
        없음:"영어메뉴 원본에 번호 없이 실림 (해당 없음으로 판단된 요리)",
-       미기입:"영어메뉴 원본에 기재된 적 없음 — 확인 필요"}[ai.src];
+       미기입:"기재·추정 근거 없음"}[ai.src];
      return `<p class="muted" style="margin:6px 0 0">출처: ${srcTxt}
        ${ai.alt?`<br><span style="color:var(--warn)">원본에서 주마다 달랐습니다: ${esc(ai.alt.join(" / "))}</span>`:""}
-       ${alDraft(d)?`<br>참고 — 재료명 기반 기계 초안: ${esc(alDraft(d))} <span style="opacity:.7">(표준 번호 기준이라 이 학교 번호와 다릅니다. 표기에는 쓰지 않습니다)</span>`:""}</p>`; })()}
+       ${ai.src!=="자동"&&alDraftConv(d)&&alList(ai.al).join(",")!==alDraftConv(d)?`<br><span style="opacity:.8">참고 — 재료 기반 자동 추정: ${esc(alDraftConv(d))}</span>`:""}</p>`; })()}
   <div class="row" style="margin:8px 0">
     <span>알레르기:</span>
     <input id="al-edit" value="${esc(alList(getAl(d)).join(","))}" style="width:130px" placeholder="예: 2,5,17">
@@ -1414,7 +1420,7 @@ function alSection(list){
                  추정:'<span class="badge part">추정</span>',
                  초안확인:'<span class="badge new">재확인</span>',
                  기록:'<span class="badge full">기록</span>'};
-  return `<div class="card"><h2 style="font-size:15px">⚠️ ④ 알레르기 확인 <span class="muted">인쇄물에 그대로 나갑니다 — 확인 후 저장</span></h2>
+  return `<div class="card"><h2 style="font-size:15px">⚠️ ④ 알레르기 확인 <span class="muted">같은 요리인데 기록마다 번호가 달라 어느 값이 맞는지 확인이 필요합니다</span></h2>
     <p class="muted" style="margin-bottom:6px">번호: ${Object.entries(AL).map(([k,v])=>k+"."+v).join("  ")}</p>
     <div style="overflow-x:auto"><table>
       <tr><th style="width:190px">요리</th><th style="width:70px">상태</th><th style="width:150px">알레르기 번호</th><th>비고</th></tr>
