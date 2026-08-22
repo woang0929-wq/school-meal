@@ -127,16 +127,17 @@ const esc = s => String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">"
 let INDEX = {};
 function buildIndex(){
   INDEX = {};
-  DATA.dic.forEach(d => { (INDEX[norm(d.n)] = INDEX[norm(d.n)] || []).push(d); });
+  const dead = DELTA.dicDel || {};   // 삭제된 기록은 어디에도 잡히지 않게
+  DATA.dic.forEach(d => { if(!dead[`${d.n}|${d.m}|${d.t}`]) (INDEX[norm(d.n)] = INDEX[norm(d.n)] || []).push(d); });
   Object.values(DELTA.dicNew || {}).forEach(d => {
-    (INDEX[norm(d.n)] = INDEX[norm(d.n)] || []).push(d); });
+    if(!dead[`${d.n}|${d.m}|${d.t}`]) (INDEX[norm(d.n)] = INDEX[norm(d.n)] || []).push(d); });
 }
 // 최초 호출은 DELTA 초기화 직후에 수행
 
 let DELTA = {feedback:{}, review:{}, headCfg:{}, headOv:{}};
 try{ const raw = localStorage.getItem(LS); if(raw) DELTA = Object.assign(DELTA, JSON.parse(raw)); }catch(e){}
 DELTA.headCfg = DELTA.headCfg || {}; DELTA.headOv = DELTA.headOv || {};
-DELTA.dicEdit = DELTA.dicEdit || {}; DELTA.dicNew = DELTA.dicNew || {}; DELTA.notice = DELTA.notice || {}; DELTA.engEdit = DELTA.engEdit || {}; DELTA.etc = DELTA.etc || {}; DELTA.noticeDefault = DELTA.noticeDefault || {}; DELTA.noticeOv = DELTA.noticeOv || {};
+DELTA.dicEdit = DELTA.dicEdit || {}; DELTA.dicNew = DELTA.dicNew || {}; DELTA.dicDel = DELTA.dicDel || {}; DELTA.notice = DELTA.notice || {}; DELTA.engEdit = DELTA.engEdit || {}; DELTA.etc = DELTA.etc || {}; DELTA.noticeDefault = DELTA.noticeDefault || {}; DELTA.noticeOv = DELTA.noticeOv || {};
 // 서버에 병합된 공통 기본값(웹기본설정) — 로컬 수정이 있으면 로컬 우선
 const CFG = DATA.cfg || {};
 DELTA.headCfg = Object.assign({}, CFG.headCfg || {}, DELTA.headCfg);
@@ -1364,7 +1365,10 @@ function downloadEngMenu(){
 
 /* ================= 요리사전 ================= */
 // 요리사전 탭 목록: 내장 사전 + 주간 마스터에서 직접 등록한 요리(dicNew)
-function dicAll(){ return DATA.dic.concat(Object.values(DELTA.dicNew || {})); }
+function dicAll(){
+  const dead = DELTA.dicDel || {};
+  return DATA.dic.concat(Object.values(DELTA.dicNew || {})).filter(d=>!dead[`${d.n}|${d.m}|${d.t}`]);
+}
 function dicHits(){
   return dicAll().filter(d => (!q || d.n.toLowerCase().includes(q.toLowerCase()))
     && (!fMeal || d.m === fMeal) && (!fUnrev || getState(d) !== "확인"));
@@ -1410,7 +1414,11 @@ function dicDetail(d){
   const ing = ed && ed.ing !== undefined ? ed.ing : d.ing;
   const pt = ed && ed.pt !== undefined ? ed.pt : d.pt;
   return `
-  <h2>${esc(d.n)} <span class="muted">[${d.m}/${d.t}] ${d.d2==="직접등록"?"주간 마스터에서 직접 등록":`등장 ${d.c}회 (${d.d1} ~ ${d.d2}) · 식수 ${d.h||"-"}`}</span></h2>
+  <div class="row" style="align-items:flex-start">
+    <h2 style="margin:0">${esc(d.n)} <span class="muted">[${d.m}/${d.t}] ${d.d2==="직접등록"?"주간 마스터에서 직접 등록":`등장 ${d.c}회 (${d.d1} ~ ${d.d2}) · 식수 ${d.h||"-"}`}</span></h2>
+    <span style="flex:1"></span>
+    <button class="btn ghost sm" style="color:#c0392b; border-color:#c0392b" onclick="dicDelete('${esc(dk)}')">🗑 기록 삭제</button>
+  </div>
   ${(()=>{ const ai = alInfo(d.n, d);
      const srcTxt = {검수:"영양사 검수값", 기록:"영어메뉴 원본 기재값",
        추정:`표기가 다른 <b>${esc(ai.from||"")}</b>에서 가져온 추정값`,
@@ -1440,6 +1448,17 @@ function dicDetail(d){
   ${pt?`<h3 style="font-size:13px; color:var(--navy)">전처리·조리포인트${ed&&ed.pt!==undefined?' <span class="badge part">수정됨</span>':""}</h3><pre class="raw">${esc(pt)}</pre>`:""}
   ${(d.hist&&d.hist.length)?`<p class="muted">등장일: ${d.hist.slice(-12).join(", ")}${d.hist.length>12?" …":""}</p>`:""}
   <p class="muted">알레르기 19종(학교 사용 번호): ${Object.entries(AL).map(([k,v])=>k+"."+v).join(" ")}</p>`;
+}
+function dicDelete(dk){
+  if(!confirm("정말 삭제하시겠습니까?\n삭제하시면 복구하실 수 없습니다.")) return;
+  DELTA.dicDel[dk] = true;              // 학교 DB에 삭제 표시로 저장 — 재빌드 후에도 유지
+  delete DELTA.dicEdit[dk];             // 딸린 수정·검수 기록도 함께 정리
+  delete DELTA.dicNew[dk];
+  delete DELTA.review[dk];
+  buildIndex();
+  selDic = null;
+  saveDelta(); render();
+  toast("요리 기록이 삭제되었습니다");
 }
 function dicRevert(dk){
   const isNew = !!DELTA.dicNew[dk];
@@ -1623,7 +1642,7 @@ let SCHOOL_ID = null;
 let MY_ROLE = null;
 let _lastPushed = {};
 let _syncTimer = null;
-const SYNC_STORES = ["feedback","review","dicEdit","dicNew","engEdit","etc","notice","headCfg","headOv","noticeDefault","noticeOv"];
+const SYNC_STORES = ["feedback","review","dicEdit","dicNew","engEdit","etc","notice","headCfg","headOv","noticeDefault","noticeOv","dicDel"];
 
 function setSync(t, warn){
   const el = document.getElementById("sync-status");
