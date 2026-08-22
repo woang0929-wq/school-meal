@@ -228,7 +228,7 @@ function saveFeedback(fkey, uid){
   if(v) DELTA.feedback[fkey] = v;
   else delete DELTA.feedback[fkey];
   saveDelta(); render();
-  toast(v ? "피드백이 저장되었습니다 (요리사전 연동)" : "피드백이 삭제되었습니다");
+  toast("요리사전에 저장되었습니다");
 }
 function pastFeedback(curKey, r){
   const out = [];
@@ -1057,7 +1057,7 @@ function saveEng(name, uid){
   if(v) DELTA.engEdit[norm(name)] = v;
   else delete DELTA.engEdit[norm(name)];
   saveDelta(); render();
-  toast(v ? "영문 메뉴명이 저장되었습니다" : "영문 메뉴명이 삭제되었습니다");
+  toast("요리사전에 저장되었습니다");
 }
 function engRowHtml(name, uid){
   const eff = effEng(name);
