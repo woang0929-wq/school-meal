@@ -844,13 +844,13 @@ function viewOut(){
   </div>
   <div class="card" id="origin-area">
     <div class="row no-print" style="margin-bottom:8px">
-      <h2 style="margin:0">알레르기·원산지표 <span class="muted">납품서 확인 후 기입</span></h2>
+      <h2 style="margin:0">원산지표 <span class="muted">납품서 확인 후 기입 — 알러지&원산지 엑셀에 반영됩니다</span></h2>
       <span style="flex:1"></span>
       <button class="btn" onclick="saveOrigin('${esc(okey)}')">저장</button>
     </div>
     <div style="overflow-x:auto">${originT}</div>
-    <p class="muted" style="margin-top:8px">알레르기 유발물질(19종): ${Object.entries(AL).map(([k,v])=>k+"."+v).join("  ")}</p>
-    <p class="muted">※ 집단급식소 원산지 의무표시 품목 기준(농축산 9·수산 20품목) · 정식 인쇄 양식은 추후 교체 예정</p>
+    <p class="muted" style="margin-top:8px">※ 기입한 원산지가 학습된 기본값보다 우선 적용됩니다. 비워두면 과거 작업지시서에서 학습한 값이 그대로 나갑니다.</p>
+    <p class="muted">※ 집단급식소 원산지 의무표시 품목 기준(농축산 9·수산 20품목)</p>
   </div>`;
 }
 function saveEtcItem(wk, key, uid){
@@ -1084,25 +1084,81 @@ function engRowHtml(name, uid){
     <button class="btn sm" onclick="saveEng('${esc(name)}','${uid}')">저장 (요리사전 반영)</button>
   </div>`;
 }
-function engLines(r, missing){
+/* ---- 원산지: 게시물 탭 원산지표에 기입한 값이 학습값보다 우선 ---- */
+function originMap(w){
+  try{
+    const raw = DELTA.feedback[`origin|${w.key}`];
+    if(!raw) return {};
+    const o = JSON.parse(raw), out = {};
+    Object.entries(o).forEach(([k,v])=>{ if(String(v||"").trim()) out[k] = String(v).trim(); });
+    return out;
+  }catch(e){ return {}; }
+}
+const ogNames = part => part.split(/[,()/]/).map(x=>x.trim()).filter(Boolean);
+function ogKeyNames(k){
+  const paren = (k.match(/\(([^)]*)\)/) || [])[1];
+  return [k, k.split("(")[0].trim()].concat(paren ? ogNames(paren) : []).filter(Boolean);
+}
+function ogUserVal(om, name){
+  if(om[name]) return om[name];
+  for(const k of Object.keys(om)) if(ogKeyNames(k).includes(name)) return om[k];
+  return null;
+}
+const ogLoose = (a, b) => a === b || a.includes(b) || b.includes(a);
+function ogApply(tok, om, covered){
+  const m = tok.match(/^\[(.*)\]$/);
+  if(!m) return tok;
+  const segs = m[1].split("/").map(seg=>{
+    const ci = seg.indexOf(":");
+    if(ci < 0) return seg;
+    const itemPart = seg.slice(0, ci), origPart = seg.slice(ci+1);
+    const names = ogNames(itemPart);
+    names.forEach(x=>covered.add(x));
+    let uv = null;
+    for(const nm of names){ const v = ogUserVal(om, nm); if(v){ uv = v; break; } }
+    if(!uv) return seg;
+    const closes = (origPart.match(/\)/g) || []).length;
+    return itemPart + ":" + uv + ")".repeat(closes);
+  });
+  return "[" + segs.join("/") + "]";
+}
+function originLine(r, om){
+  const e = effEng(r.n).e;
+  const covered = new Set();
+  const toks = (e && e.origin ? e.origin : []).map(t=>ogApply(t, om, covered));
+  const ogs = (r.dict && r.dict.og ? r.dict.og : "").split(",").map(x=>x.trim()).filter(Boolean);
+  ogs.forEach(og=>{
+    if([...covered].some(c=>ogLoose(og, c))) return;
+    Object.keys(om).forEach(k=>{
+      if(!ogKeyNames(k).some(kn=>ogLoose(og, kn))) return;
+      const paren = (k.match(/\(([^)]*)\)/) || [])[1];
+      toks.push("[" + (paren || k) + ":" + om[k] + "]");
+      covered.add(k);
+    });
+  });
+  return toks.join("");
+}
+function engLines(r, missing, om){
   const eff = effEng(r.n);
   const e = eff.e;
   let al = e && e.al ? e.al : "";
   if(!al && r.dict && getAl(r.dict)) al = String(getAl(r.dict)).split(".").join(",");
   if(!eff.en) missing.push(r.n);
   const out = [ (eff.en ? eff.en + " " : "") + r.n + (al ? " " + al : "") ];
-  if(e && e.origin && e.origin.length) out.push(e.origin.join(""));
+  const og = originLine(r, om || {});
+  if(og) out.push(og);
   return out;
 }
-function engSection(rows, day, filter, missing){
+function engSection(rows, day, filter, missing, om){
   const items = rows.filter(x=>x.d===day && filter(x));
-  return items.map(x=>engLines(x, missing).join("\n")).join("\n");
+  return items.map(x=>engLines(x, missing, om).join("\n")).join("\n");
 }
 function buildEngMenuWb(){
   const w = findWeek();
   if(!w) return null;
   const rows = weekRows(w);
   const missing = [];
+  const om = originMap(w);
   const bd = {top:{style:"thin"},bottom:{style:"thin"},left:{style:"thin"},right:{style:"thin"}};
   const CT = {alignment:{vertical:"center",horizontal:"center",wrapText:true}, border:bd};
   const ST = {
@@ -1129,14 +1185,14 @@ function buildEngMenuWb(){
     const o = aoa.length;
     const M = (r1,c1,r2,c2)=>merges.push({s:{r:o+r1,c:c1},e:{r:o+r2,c:c2}});
     const dstr = `${dt.getFullYear()}-${String(dt.getMonth()+1).padStart(2,"0")}-${String(dt.getDate()).padStart(2,"0")}`;
-    const bkTxt = engSection(rows, i, x=>x.m==="조식", missing);
-    const snackTxt = engSection(rows, i, x=>x.t==="초등간식", missing);
-    const vgTxt = engSection(rows, i, x=>x.t==="비건", missing);
-    const gfTxt = engSection(rows, i, x=>x.t==="글루텐프리", missing);
-    const korTxt = engSection(rows, i, x=>x.m==="중식"&&(x.t==="한식"||x.t==="기본반찬"), missing);
-    const intlTxt = engSection(rows, i, x=>x.m==="중식"&&x.t==="양식", missing);
-    const saladTxt = engSection(rows, i, x=>x.t==="메인샐러드", missing);
-    const dinTxt = engSection(rows, i, x=>x.m==="석식", missing);
+    const bkTxt = engSection(rows, i, x=>x.m==="조식", missing, om);
+    const snackTxt = engSection(rows, i, x=>x.t==="초등간식", missing, om);
+    const vgTxt = engSection(rows, i, x=>x.t==="비건", missing, om);
+    const gfTxt = engSection(rows, i, x=>x.t==="글루텐프리", missing, om);
+    const korTxt = engSection(rows, i, x=>x.m==="중식"&&(x.t==="한식"||x.t==="기본반찬"), missing, om);
+    const intlTxt = engSection(rows, i, x=>x.m==="중식"&&x.t==="양식", missing, om);
+    const saladTxt = engSection(rows, i, x=>x.t==="메인샐러드", missing, om);
+    const dinTxt = engSection(rows, i, x=>x.m==="석식", missing, om);
     put(["날짜", dstr, ""], [ST.date, ST.date, ST.date], 18); M(0,1,0,2);
     put(["조식", bkTxt, ""], [ST.label, ST.body, ST.body], secH(bkTxt, FULL)); M(1,1,1,2);
     put(["", ENG_NOTICE, ""], [ST.label, ST.body, ST.body], 80); M(2,1,2,2);
