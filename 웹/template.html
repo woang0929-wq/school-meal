@@ -1176,6 +1176,10 @@ function viewDic(){
   </div>`;
 }
 function dicDetail(d){
+  const dk = `${d.n}|${d.m}|${d.t}`;
+  const ed = DELTA.dicEdit[dk];
+  const ing = ed && ed.ing !== undefined ? ed.ing : d.ing;
+  const pt = ed && ed.pt !== undefined ? ed.pt : d.pt;
   return `
   <h2>${esc(d.n)} <span class="muted">[${d.m}/${d.t}] 등장 ${d.c}회 (${d.d1} ~ ${d.d2}) · 식수 ${d.h||"-"}</span></h2>
   <div class="row" style="margin:8px 0">
@@ -1189,9 +1193,12 @@ function dicDetail(d){
   ${engRowHtml(d.n, "dic")}
   ${d.sv?`<div class="warnbox">배식지침: ${esc(d.sv)}</div>`:""}
   ${d.pp?`<p class="muted" style="margin:6px 0">1인환산: ${esc(d.pp)}</p>`:""}
-  <h3 style="font-size:13px; color:var(--navy); margin-top:10px">재료 및 분량 (최신 원문)</h3>
-  <pre class="raw">${esc(d.ing)||"—"}</pre>
-  ${d.pt?`<h3 style="font-size:13px; color:var(--navy)">전처리·조리포인트</h3><pre class="raw">${esc(d.pt)}</pre>`:""}
+  <h3 style="font-size:13px; color:var(--navy); margin-top:10px">재료 및 분량
+    ${ed?'<span class="badge part">수정됨 — 주간 마스터에서 저장한 값</span>':'<span class="muted" style="font-weight:400">(최신 원문)</span>'}
+    ${ed?`<button class="btn ghost sm" onclick="if(confirm('이 요리의 수정을 원본으로 되돌릴까요?')){delete DELTA.dicEdit['${esc(dk)}'];saveDelta();render()}">원복</button>`:""}
+  </h3>
+  <pre class="raw">${esc(ing)||"—"}</pre>
+  ${pt?`<h3 style="font-size:13px; color:var(--navy)">전처리·조리포인트${ed&&ed.pt!==undefined?' <span class="badge part">수정됨</span>':""}</h3><pre class="raw">${esc(pt)}</pre>`:""}
   <p class="muted">등장일: ${d.hist.slice(-12).join(", ")}${d.hist.length>12?" …":""}</p>
   <p class="muted">알레르기 19종: ${Object.entries(AL).map(([k,v])=>k+"."+v).join(" ")}</p>`;
 }
