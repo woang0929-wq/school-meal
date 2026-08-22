@@ -3,7 +3,7 @@ r"""영어메뉴(알러지&원산지) 파일 학습 → 사전\영어메뉴사�
 추출: 한글요리명 → 영어명 / 알레르기 번호(영양사 기입) / 원산지 대괄호 문구(최신)
 사용법: python tools/영어메뉴학습.py
 """
-import sys, io, os, re, json
+import sys, io, os, re, json, collections
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 from openpyxl import load_workbook
 
@@ -40,6 +40,7 @@ def parse_line(line):
 
 wb = load_workbook(SRC, data_only=True)
 entries = {}   # norm(ko) → {ko, en, al, origin, n, src}
+al_obs = collections.defaultdict(list)   # norm(ko) → 매주 기재된 알레르기 값들
 snacks = {}    # 간식류도 동일 사전에 포함되므로 구분 불필요
 skipped = []
 
@@ -74,7 +75,7 @@ for sn in wb.sheetnames:
                     if en:
                         e["en"] = en          # 최신 우선(시트 순회가 시간순)
                     if al:
-                        e["al"] = al
+                        al_obs[key].append(al)
                     if e.get("osrc") != sn:   # 원산지는 '가장 최근 시트'의 것만 유지
                         e["origin"] = []
                         e["osrc"] = sn
@@ -88,7 +89,22 @@ for sn in wb.sheetnames:
                 elif ko or en:
                     skipped.append((sn, line.strip()[:40]))
 
+# 알레르기 확정: 최신값은 오기 가능성이 있어 '가장 많이 쓰인 값'을 채택하고,
+# 주마다 값이 달랐던 요리는 alv(후보들)로 남겨 앱에서 검수 대상으로 표시한다
+n_incons = 0
+for k, vals in al_obs.items():
+    if k not in entries:
+        continue
+    cnt = collections.Counter(vals)
+    mode, mode_n = cnt.most_common(1)[0]
+    entries[k]["al"] = mode
+    entries[k]["aln"] = len(vals)
+    if len(cnt) > 1:
+        entries[k]["alv"] = [f"{v}({c}회)" for v, c in cnt.most_common()]
+        n_incons += 1
+
 print(f"학습 완료: 요리 {len(entries)}개")
+print(f"  알레르기 값이 주마다 달랐던 요리: {n_incons}개 (최빈값 채택 + 검수 대상 표시)")
 with_en = sum(1 for e in entries.values() if e["en"])
 with_al = sum(1 for e in entries.values() if e["al"])
 with_og = sum(1 for e in entries.values() if e["origin"])

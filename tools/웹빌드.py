@@ -205,6 +205,10 @@ if os.path.exists(ENG_PATH):
         raw_eng = json.load(f)
     eng = {k: {"en": v.get("en", ""), "al": v.get("al", ""), "origin": v.get("origin", [])}
            for k, v in raw_eng.items()}
+    for k, v in raw_eng.items():
+        if v.get("alv"):                  # 주마다 값이 달랐던 요리 → 검수 대상 표시용
+            eng[k]["alv"] = v["alv"]
+        eng[k]["rec"] = 1                 # 영어메뉴 원본에 실제로 기재된 요리 (AI 보완분과 구분)
 # AI 추천 보완분 (학습 데이터에 없는 요리의 영문명 — 검수 필요 표시)
 AI_PATH = os.path.join(BASE, "사전", "영어메뉴사전-보완.json")
 ai_added = 0
