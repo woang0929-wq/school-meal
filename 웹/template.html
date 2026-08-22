@@ -984,7 +984,7 @@ function presMenuDefault(rows, i, meal, side){
   if(meal === "중식") t = side === 0 ? ["한식","기본반찬"] : ["양식"];
   else t = side === 0 ? [meal] : [];
   const items = rows.filter(r=>r.d===i && r.m===meal && t.includes(r.t) && !isNoteRow(r.n));
-  return items.map(r=>r.n).join("/");
+  return items.map(r=>r.n).join("\n");   // 기입칸·엑셀 모두 요리 하나당 한 줄
 }
 // 기입값 우선, 없으면 기본값
 function presMenu(w, rows, i, meal, side){
