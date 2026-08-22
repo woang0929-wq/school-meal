@@ -64,6 +64,8 @@
     body.print-menu #origin-area{display:none !important;}
     body.print-origin #menu-area{display:none !important;}
   }
+#toast{position:fixed; left:50%; bottom:30px; transform:translateX(-50%) translateY(12px); background:var(--navy); color:#fff; padding:10px 24px; border-radius:8px; font-size:14px; font-weight:700; box-shadow:0 4px 16px rgba(0,0,0,.3); opacity:0; pointer-events:none; transition:opacity .18s, transform .18s; z-index:9999; white-space:nowrap}
+#toast.show{opacity:1; transform:translateX(-50%) translateY(0)}
 </style>
 </head>
 <body>
@@ -150,6 +152,15 @@ DELTA.noticeDefault = Object.assign({}, CFG.noticeDefault || {}, DELTA.noticeDef
 buildIndex();  // 직접 등록한 요리(dicNew) 반영
 const headDefault = t => DELTA.headCfg[t] !== undefined ? DELTA.headCfg[t] : DEFAULT_HEAD[t];
 const saveDelta = () => { localStorage.setItem(LS, JSON.stringify(DELTA)); scheduleSync(); };
+// 저장 확인 토스트 — 클릭이 먹혔는지 바로 보여준다
+function toast(msg){
+  let el = document.getElementById("toast");
+  if(!el){ el = document.createElement("div"); el.id = "toast"; document.body.appendChild(el); }
+  el.textContent = "✓ " + msg;
+  el.classList.add("show");
+  clearTimeout(window._toastT);
+  window._toastT = setTimeout(() => el.classList.remove("show"), 2000);
+}
 let UP_MONTHS = {};
 try{ const raw = localStorage.getItem(LS_MONTHS); if(raw) UP_MONTHS = JSON.parse(raw); }catch(e){}
 const saveMonths = () => { localStorage.setItem(LS_MONTHS, JSON.stringify(UP_MONTHS)); scheduleSync(); };
@@ -230,6 +241,7 @@ function saveFeedback(fkey, uid){
   if(v) DELTA.feedback[fkey] = v;
   else delete DELTA.feedback[fkey];
   saveDelta(); render();
+  toast(v ? "피드백이 저장되었습니다 (요리사전 연동)" : "피드백이 삭제되었습니다");
 }
 function pastFeedback(curKey, r){
   const out = [];
@@ -353,6 +365,7 @@ function saveRawEdit(fk){
   }
   DELTA.dicEdit[dk] = {ing, pt};
   rawEdit = null; saveDelta(); render();
+  toast(exists ? "요리사전에 저장되었습니다" : "신규 요리로 요리사전에 등록되었습니다");
 }
 function resetDic(fk){
   if(!confirm("이 요리의 수정(재료·조리포인트)을 사전 원본으로 되돌릴까요?")) return;
@@ -367,6 +380,7 @@ function addHeadOv(wk, track){
   if(!n){ alert("명수를 입력하세요."); return; }
   DELTA.headOv[`${wk}|${track}|${d}`] = +n;
   headForm = null; saveDelta(); render();
+  toast("식수 예외가 저장되었습니다");
 }
 { const ws = WEEKS();
   const nxt = ws.find(w => w.key >= DATA.built && !w.vac) || ws.find(w => w.key >= DATA.built) || ws[ws.length-1];
@@ -846,16 +860,17 @@ function saveEtcItem(wk, key, uid){
   DELTA.etc[wk].x = DELTA.etc[wk].x || {};
   DELTA.etc[wk].x[key] = {ing, pt};
   saveDelta(); render();
+  toast("저장되었습니다 (작업지시서 반영)");
 }
 function saveEtc(wk){
   DELTA.etc[wk] = JSON.parse(JSON.stringify(window._etcBuf || {}));
   saveDelta(); render();
-  alert("기타 식단을 저장했습니다. 작업지시서 다운로드에 반영됩니다.");
+  toast("기타 식단이 저장되었습니다 (작업지시서 반영)");
 }
 function saveNoticeDefault(){
   DELTA.noticeDefault = Object.assign({}, window._nbuf || {});
   saveDelta(); render();
-  alert("주의사항 기본값을 저장했습니다. 이번 주부터 매주 작업지시서에 적용됩니다.");
+  toast("주의사항 기본값이 저장되었습니다 (매주 적용)");
 }
 function addNoticeOv(wk){
   const d = document.getElementById("nov-day").value;
@@ -864,11 +879,12 @@ function addNoticeOv(wk){
   if(!txt){ alert("예외 내용을 입력하세요."); return; }
   DELTA.noticeOv[`${wk}|${meal}|${d}`] = txt;
   saveDelta(); render();
+  toast("주의사항 예외가 저장되었습니다");
 }
 function saveOrigin(okey){
   DELTA.feedback[okey] = JSON.stringify(window._obuf || {});
   saveDelta(); render();
-  alert("원산지 기입 내용을 저장했습니다.");
+  toast("원산지 기입 내용이 저장되었습니다");
 }
 function printArea(which){
   document.body.classList.add("print-"+which);
@@ -1054,6 +1070,7 @@ function saveEng(name, uid){
   if(v) DELTA.engEdit[norm(name)] = v;
   else delete DELTA.engEdit[norm(name)];
   saveDelta(); render();
+  toast(v ? "영문 메뉴명이 저장되었습니다" : "영문 메뉴명이 삭제되었습니다");
 }
 function engRowHtml(name, uid){
   const eff = effEng(name);
@@ -1163,15 +1180,18 @@ function downloadEngMenu(){
 }
 
 /* ================= 요리사전 ================= */
+// 요리사전 탭 목록: 내장 사전 + 주간 마스터에서 직접 등록한 요리(dicNew)
+function dicAll(){ return DATA.dic.concat(Object.values(DELTA.dicNew || {})); }
 function dicHits(){
-  return DATA.dic.filter(d => (!q || d.n.toLowerCase().includes(q.toLowerCase()))
+  return dicAll().filter(d => (!q || d.n.toLowerCase().includes(q.toLowerCase()))
     && (!fMeal || d.m === fMeal) && (!fUnrev || getState(d) !== "확인"));
 }
 function dicListHtml(){
+  const all = dicAll();
   const hits = dicHits();
-  return `${hits.slice(0,80).map(d=>{ const i = DATA.dic.indexOf(d);
+  return `${hits.slice(0,80).map(d=>{ const i = all.indexOf(d);
     return `<div class="list-item ${i===selDic?"on":""}" onclick="selDic=${i};render()">
-    <b>${esc(d.n)}</b> <span class="muted">[${d.m}/${d.t}] ${d.c}회</span>
+    <b>${esc(d.n)}</b> <span class="muted">[${d.m}/${d.t}] ${d.c}회</span>${d.d2==="직접등록"?' <span class="badge new">직접등록</span>':""}
     ${alChips(getAl(d))} ${getState(d)==="확인"?'<span class="badge full">✓검수</span>':""}</div>`;}).join("")}
   ${hits.length>80?`<p class="muted">… 외 ${hits.length-80}건 (검색어로 좁혀보세요)</p>`:""}`;
 }
@@ -1179,14 +1199,14 @@ function dicListHtml(){
 function updateDicSearch(){
   const cnt = document.getElementById("dic-count");
   const list = document.getElementById("dic-list");
-  if(cnt) cnt.textContent = `${DATA.dic.length}항목 · 검색 ${dicHits().length}건`;
+  if(cnt) cnt.textContent = `${dicAll().length}항목 · 검색 ${dicHits().length}건`;
   if(list) list.innerHTML = dicListHtml();
 }
 function viewDic(){
   return `
   <div class="two-col">
     <div class="card">
-      <h2>요리사전 <span class="muted" id="dic-count">${DATA.dic.length}항목 · 검색 ${dicHits().length}건</span></h2>
+      <h2>요리사전 <span class="muted" id="dic-count">${dicAll().length}항목 · 검색 ${dicHits().length}건</span></h2>
       <div class="row" style="margin-bottom:8px">
         <input placeholder="요리명 검색" value="${esc(q)}" oninput="q=this.value;updateDicSearch()" style="flex:1">
         <select onchange="fMeal=this.value;render()">
@@ -1197,8 +1217,8 @@ function viewDic(){
       </div>
       <div style="max-height:64vh; overflow-y:auto" id="dic-list">${dicListHtml()}</div>
     </div>
-    <div class="card">${selDic===null?`<h2>왼쪽에서 요리를 선택하세요</h2>
-      <p class="muted">과거 작업지시서 70주치에서 학습한 사전(DB)입니다. 알레르기 번호를 검수하고 '확인' 처리하세요.</p>`:dicDetail(DATA.dic[selDic])}</div>
+    <div class="card">${selDic===null||!dicAll()[selDic]?`<h2>왼쪽에서 요리를 선택하세요</h2>
+      <p class="muted">과거 작업지시서 70주치에서 학습한 사전(DB)입니다. 알레르기 번호를 검수하고 '확인' 처리하세요.</p>`:dicDetail(dicAll()[selDic])}</div>
   </div>`;
 }
 function dicDetail(d){
@@ -1207,12 +1227,12 @@ function dicDetail(d){
   const ing = ed && ed.ing !== undefined ? ed.ing : d.ing;
   const pt = ed && ed.pt !== undefined ? ed.pt : d.pt;
   return `
-  <h2>${esc(d.n)} <span class="muted">[${d.m}/${d.t}] 등장 ${d.c}회 (${d.d1} ~ ${d.d2}) · 식수 ${d.h||"-"}</span></h2>
+  <h2>${esc(d.n)} <span class="muted">[${d.m}/${d.t}] ${d.d2==="직접등록"?"주간 마스터에서 직접 등록":`등장 ${d.c}회 (${d.d1} ~ ${d.d2}) · 식수 ${d.h||"-"}`}</span></h2>
   <div class="row" style="margin:8px 0">
     <span>알레르기:</span>
     <input id="al-edit" value="${esc(getAl(d))}" style="width:130px" placeholder="예: 5.6.10">
-    <button class="btn sm" onclick="saveReview(${DATA.dic.indexOf(d)}, false)">저장</button>
-    <button class="btn sm ${getState(d)==="확인"?"ghost":""}" onclick="saveReview(${DATA.dic.indexOf(d)}, true)">
+    <button class="btn sm" onclick="saveReview(${dicAll().indexOf(d)}, false)">저장</button>
+    <button class="btn sm ${getState(d)==="확인"?"ghost":""}" onclick="saveReview(${dicAll().indexOf(d)}, true)">
       ${getState(d)==="확인"?"검수됨 ✓":"검수 확인 처리"}</button>
     ${d.og?`<span class="muted">원산지 대상: ${esc(d.og)}</span>`:""}
   </div>
@@ -1221,18 +1241,26 @@ function dicDetail(d){
   ${d.pp?`<p class="muted" style="margin:6px 0">1인환산: ${esc(d.pp)}</p>`:""}
   <h3 style="font-size:13px; color:var(--navy); margin-top:10px">재료 및 분량
     ${ed?'<span class="badge part">수정됨 — 주간 마스터에서 저장한 값</span>':'<span class="muted" style="font-weight:400">(최신 원문)</span>'}
-    ${ed?`<button class="btn ghost sm" onclick="if(confirm('이 요리의 수정을 원본으로 되돌릴까요?')){delete DELTA.dicEdit['${esc(dk)}'];saveDelta();render()}">원복</button>`:""}
+    ${ed?`<button class="btn ghost sm" onclick="dicRevert('${esc(dk)}')">원복</button>`:""}
   </h3>
   <pre class="raw">${esc(ing)||"—"}</pre>
   ${pt?`<h3 style="font-size:13px; color:var(--navy)">전처리·조리포인트${ed&&ed.pt!==undefined?' <span class="badge part">수정됨</span>':""}</h3><pre class="raw">${esc(pt)}</pre>`:""}
-  <p class="muted">등장일: ${d.hist.slice(-12).join(", ")}${d.hist.length>12?" …":""}</p>
+  ${(d.hist&&d.hist.length)?`<p class="muted">등장일: ${d.hist.slice(-12).join(", ")}${d.hist.length>12?" …":""}</p>`:""}
   <p class="muted">알레르기 19종: ${Object.entries(AL).map(([k,v])=>k+"."+v).join(" ")}</p>`;
 }
+function dicRevert(dk){
+  const isNew = !!DELTA.dicNew[dk];
+  if(!confirm(isNew ? "직접 등록한 요리입니다. 원복하면 사전에서 삭제됩니다. 계속할까요?" : "이 요리의 수정을 원본으로 되돌릴까요?")) return;
+  delete DELTA.dicEdit[dk];
+  if(isNew){ delete DELTA.dicNew[dk]; buildIndex(); selDic = null; }
+  saveDelta(); render();
+}
 function saveReview(i, confirm){
-  const d = DATA.dic[i];
+  const d = dicAll()[i];
   const al = document.getElementById("al-edit").value.trim();
   DELTA.review[rkey(d)] = {al, state: confirm ? "확인" : getState(d)};
   saveDelta(); render();
+  toast(confirm ? "검수 확인 처리되었습니다" : "알레르기 정보가 저장되었습니다");
 }
 
 /* ================= 데이터 ================= */
