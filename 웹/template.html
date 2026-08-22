@@ -1076,14 +1076,25 @@ function buildWorkOrderWb(){
         const pdt7 = new Date(pdt); pdt7.setDate(pdt7.getDate()+7);   // 일주일 후 같은 시간까지 보관
         const tstr = `시간| ${presTime(meal)}`;
         const M = (c1,c2)=>merges.push({s:{r:aoa.length,c:c1},e:{r:aoa.length,c:c2}});
+        // 식단명은 요리 하나당 한 줄로 (기입값의 '/' 구분도 줄바꿈으로 변환)
+        const presML = txt => String(txt||"").split(/[/\n]/).map(x=>x.trim()).filter(Boolean).join("\n");
+        // 셀 폭(문자 단위, 한글=2) 기준으로 줄 수 추정 → 행 높이 (14pt 글꼴 ≈ 줄당 20px)
+        const presEL = (txt, units) => String(txt||"").split("\n").reduce((a,l)=>{
+          let u = 0; for(const ch of l) u += ch.charCodeAt(0) > 0x2E80 ? 2 : 1;
+          return a + Math.max(1, Math.ceil(u/units));
+        }, 0);
+        const menuL = presML(presMenu(w,rows,i,meal,0));
+        const menuR = meal==="중식" ? presML(presMenu(w,rows,i,meal,1)) : "";
+        const menuH = Math.max(44, Math.max(presEL(menuL,50), presEL(menuR,55))*20 + 8);
+        const std = presCfg().std || "";
+        const stdH = Math.max(44, presEL(std,105)*20 + 8);   // B:C 병합 폭 기준
         M(0,2); aoa.push([`보존식 기록표 (${meal})`,"",""]); styles.push([PT,PT,PT]); heights.push(24);
         M(1,2); aoa.push(["보존일", presDateStr(pdt), ""]); styles.push([P,P,P]); heights.push(22);
         aoa.push(["", "온도|", tstr]); styles.push([P,PL,PL]); heights.push(22);
-        aoa.push(["식단명", presMenu(w,rows,i,meal,0), meal==="중식" ? presMenu(w,rows,i,meal,1) : ""]);
-        styles.push([P,P,P]); heights.push(56);
+        aoa.push(["식단명", menuL, menuR]); styles.push([P,P,P]); heights.push(menuH);
         aoa.push(["담당자", "", tstr]); styles.push([P,P,PL]); heights.push(22);
         M(1,2); aoa.push(["폐기일", presDateStr(pdt7), ""]); styles.push([P,P,P]); heights.push(22);
-        M(1,2); aoa.push(["관리기준", presCfg().std || "", ""]); styles.push([P,P,P]); heights.push(56);
+        M(1,2); aoa.push(["관리기준", std, ""]); styles.push([P,P,P]); heights.push(stdH);
       }
       const ws = XLSX.utils.aoa_to_sheet(aoa);
       ws["!cols"] = [{wch:28.8},{wch:52.8},{wch:58.4}];
