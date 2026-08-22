@@ -608,18 +608,20 @@ function dishCardHtml(w, r, dayLabel){
         : `${ingTable(fkey, d)}
         ${d&&d.pp?`<p class="muted" style="margin:2px 0 4px">1인환산: ${esc(d.pp)}</p>`:""}
         ${ptText?`<span class="sec">전처리·조리포인트</span><pre class="raw">${esc(ptText)}</pre>`:""}`}`;
+  } else if(isNoteRow(r.n)){
+    mainBlock = `<p class="muted">요리가 아닌 참고 행입니다 (식수·휴무·대체표기 등).</p>`;
   } else {
     mainBlock = `<div class="warnbox">사전에 없는 신규 요리 — 재료를 입력하면 요리사전에 등록됩니다.</div>
       <div class="row"><button class="btn ghost sm" onclick="rawEdit='${esc(fkey)}';render()">재료 입력</button></div>`;
   }
   return `<details class="dish" data-fk="${esc(fkey)}" ${openSet.has(fkey)?"open":""}
     ontoggle="this.open?openSet.add(this.dataset.fk):openSet.delete(this.dataset.fk)"><summary>
-    ${dayLabel?`<span class="chip gray">${esc(dayLabel)}</span> `:""}<b>${esc(r.n)}</b>${engEff.en?` <span class="muted" style="font-size:11px">${esc(engEff.en)}</span>`:' <span class="badge new">EN 미입력</span>'}${engEff.src==="ai"?' <span class="badge part">AI</span>':""} ${alChips(d?getAl(d):"")}
+    ${dayLabel?`<span class="chip gray">${esc(dayLabel)}</span> `:""}<b>${esc(r.n)}</b>${engEff.en?` <span class="muted" style="font-size:11px">${esc(engEff.en)}</span>`:(isNoteRow(r.n)?"":' <span class="badge new">EN 미입력</span>')}${engEff.src==="ai"?' <span class="badge part">AI</span>':""} ${alChips(d?getAl(d):"")}
     ${edited?'<span class="badge part">수정됨</span>':""}
     ${fb?'<span class="badge part">피드백</span>':""}
     </summary>
     <div class="body">
-      ${engRowHtml(r.n, uid)}
+      ${isNoteRow(r.n)?"":engRowHtml(r.n, uid)}
       ${mainBlock}
       ${past.length?`<span class="sec">지난 피드백</span><div class="fb-past">${past.map(pp=>`<div>[${esc(pp.wk)}] ${esc(pp.text)}</div>`).join("")}</div>`:""}
       <span class="sec">이번 피드백</span>
@@ -648,6 +650,7 @@ function viewWeek(){
   uniq.forEach(u=>{
     const fk0 = `${w.key}|${u.r.d}|${u.r.m}|${u.r.t}|${u.r.n}`;
     const eff = effEng(u.r.n);
+    if(isNoteRow(u.r.n)) return;   // 식수·휴무 등 비요리 행은 수정 대상 아님
     if(u.r.level==="신규" && DELTA.dicEdit[fkDK(fk0)]===undefined) fixNew.push(u);
     else if(u.r.level==="이름만") fixQty.push(u);
     else if(!eff.src || eff.src==="ai") fixEng.push(u);
@@ -1001,7 +1004,8 @@ function downloadWorkOrder(){
 const ENG = DATA.eng || {};
 const ENG_NOTICE = '◈ 우리 급식소에서는 "국내산 쌀/ 국내산 고춧가루"를 사용합니다. \n★"The menu is subject to change due to the availability of ingredients and circumstances in the cafeteria. Thank you for your understanding."\n메뉴는 식자재수급 및 급식실 사정에 의해 변경 될 수 있으니 양해바랍니다. 감사합니다. ';
 function engLookup(name){
-  const cands = [name, name.split("*")[0], name.replace(/\(.*?\)/g, ""), name.split("/")[0], name.split("&")[0]];
+  const base = name.replace(/\[.*?\]/g, "").replace(/^\*+/, "").trim();   // [원산지] 주석·선행 * 제거
+  const cands = [name, base, base.split("*")[0], base.replace(/\(.*?\)/g, ""), base.split("/")[0], base.split("&")[0]];
   for(const c of cands){
     const e = ENG[norm(c)];
     if(e) return e;
@@ -1012,6 +1016,15 @@ function engLookup(name){
     if(k.startsWith(nk) && k.length - nk.length <= 6 && ENG[k].en) return ENG[k];
   }
   return null;
+}
+// 비요리 행: 식수 표기, 휴무(Break), [대체표기] 주석 등 — 영문명·재료 입력 대상 아님
+function isNoteRow(n){
+  const t = String(n).trim();
+  if(/^식수/.test(t)) return true;                      // 식수[100명]
+  if(/^\[.*\]$/.test(t)) return true;                   // [완숙토마토사용], [코셔:야채전]
+  if(/없음$/.test(t)) return true;                       // 조식 없음
+  if(/^[A-Za-z0-9 .&'\-]+$/.test(t)) return true;       // Chuseok Break 등 영문 전용 행
+  return false;
 }
 // 유효 영문명: 사용자 수정 > 학습 데이터 > AI 추천
 function effEng(name){
