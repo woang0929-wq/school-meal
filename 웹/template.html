@@ -13,7 +13,7 @@
   header{background:var(--navy); color:#fff; padding:13px 22px; display:flex; align-items:center; gap:12px; flex-wrap:wrap;}
   header h1{font-size:17px;}
   header .note{font-size:11.5px; opacity:.75;}
-  nav{display:flex; gap:4px; background:var(--navy-d); padding:0 14px; flex-wrap:wrap;}
+  nav{display:flex; gap:4px; background:var(--navy-d); padding:0 14px; flex-wrap:wrap; position:sticky; top:0; z-index:100; box-shadow:0 2px 6px rgba(0,0,0,.15);}
   nav button{background:none; border:none; color:#cfdde4; padding:11px 15px; font-size:13.5px; cursor:pointer; border-bottom:3px solid transparent; font-family:inherit;}
   nav button.on{color:#fff; border-bottom-color:#ffb84d; font-weight:700;}
   main{max-width:1180px; margin:0 auto; padding:18px;}
@@ -865,7 +865,7 @@ function viewOut(){
       }
       return `<div class="card no-print">
         <div class="row" style="margin-bottom:8px">
-          <h2 style="margin:0">보존식 기록표 <span class="muted">각 끼니 식사를 일주일간 보관 — 작업지시서 각 시트 맨 아래에 들어갑니다</span></h2>
+          <h2 style="margin:0">보존식 기록표 <span class="muted">각 끼니 식사를 일주일간 보관 — 작업지시서에 일자별 '보존식' 시트로 들어갑니다</span></h2>
           <span style="flex:1"></span>
           <button class="btn" onclick="savePres('${esc(w.key)}')">저장</button>
         </div>
@@ -1020,6 +1020,7 @@ function buildWorkOrderWb(){
   // 주의사항: 이번 주 요일·끼니 예외 > 매주 기본값
   const noticeFor = (meal, i) => DELTA.noticeOv[`${w.key}|${meal}|${i}`] || (DELTA.noticeDefault||{})[meal] || "";
   for(let i=0;i<5;i++){
+    const mealsMade = [];
     for(const meal of ["조식","중식","석식"]){
       const blocks = SHEET_BLOCKS[meal];
       const hasAny = blocks.some(b=>b[0]!=="KINDER" && rows.some(r=>r.d===i && r.m===b[0] && r.t===b[1]));
@@ -1068,35 +1069,6 @@ function buildWorkOrderWb(){
         });
         aoa.push(["","",""]); styles.push([null,null,null]); heights.push(14);
       }
-      // ---- 보존식 기록표 (샘플 양식 재현: 한 줄 띄우고 시트 맨 아래) ----
-      {
-        const P = {...base, font:{name:"맑은 고딕",sz:14}};
-        const PT = {...base, font:{name:"맑은 고딕",sz:16,bold:true}, fill:{fgColor:{rgb:"D9D9D9"}}};
-        const PL = {...base, font:{name:"맑은 고딕",sz:14}, alignment:{vertical:"center",horizontal:"left",wrapText:true}};
-        const pdt = new Date(w.key+"T00:00:00"); pdt.setDate(pdt.getDate()+i);
-        const pdt7 = new Date(pdt); pdt7.setDate(pdt7.getDate()+7);   // 일주일 후 같은 시간까지 보관
-        const tstr = `시간| ${presTime(meal)}`;
-        const M = (c1,c2)=>merges.push({s:{r:aoa.length,c:c1},e:{r:aoa.length,c:c2}});
-        // 식단명은 요리 하나당 한 줄로 (기입값의 '/' 구분도 줄바꿈으로 변환)
-        const presML = txt => String(txt||"").split(/[/\n]/).map(x=>x.trim()).filter(Boolean).join("\n");
-        // 셀 폭(문자 단위, 한글=2) 기준으로 줄 수 추정 → 행 높이 (14pt 글꼴 ≈ 줄당 20px)
-        const presEL = (txt, units) => String(txt||"").split("\n").reduce((a,l)=>{
-          let u = 0; for(const ch of l) u += ch.charCodeAt(0) > 0x2E80 ? 2 : 1;
-          return a + Math.max(1, Math.ceil(u/units));
-        }, 0);
-        const menuL = presML(presMenu(w,rows,i,meal,0));
-        const menuR = meal==="중식" ? presML(presMenu(w,rows,i,meal,1)) : "";
-        const menuH = Math.max(44, Math.max(presEL(menuL,50), presEL(menuR,55))*20 + 8);
-        const std = presCfg().std || "";
-        const stdH = Math.max(44, presEL(std,105)*20 + 8);   // B:C 병합 폭 기준
-        M(0,2); aoa.push([`보존식 기록표 (${meal})`,"",""]); styles.push([PT,PT,PT]); heights.push(24);
-        M(1,2); aoa.push(["보존일", presDateStr(pdt), ""]); styles.push([P,P,P]); heights.push(22);
-        aoa.push(["", "온도|", tstr]); styles.push([P,PL,PL]); heights.push(22);
-        aoa.push(["식단명", menuL, menuR]); styles.push([P,P,P]); heights.push(menuH);
-        aoa.push(["담당자", "", tstr]); styles.push([P,P,PL]); heights.push(22);
-        M(1,2); aoa.push(["폐기일", presDateStr(pdt7), ""]); styles.push([P,P,P]); heights.push(22);
-        M(1,2); aoa.push(["관리기준", std, ""]); styles.push([P,P,P]); heights.push(stdH);
-      }
       const ws = XLSX.utils.aoa_to_sheet(aoa);
       ws["!cols"] = [{wch:28.8},{wch:52.8},{wch:58.4}];
       ws["!merges"] = merges;
@@ -1110,6 +1082,51 @@ function buildWorkOrderWb(){
       const mm = String(dt.getMonth()+1).padStart(2,"0"), dd = String(dt.getDate()).padStart(2,"0");
       XLSX.utils.book_append_sheet(wb, ws, `${String(dt.getFullYear()).slice(2)}.${mm}.${dd}(${DAYS[i]}) ${meal}`);
       hfList.push({left:`${dt.getFullYear()}/${mm}/${dd} ${DAYS[i]}요일`, center:"<작업지시서>", right:HF_RIGHT[meal]});
+      mealsMade.push(meal);
+    }
+    // ---- 일자별 보존식 시트: 조식·중식·석식 표를 한 시트에 (표당 A4 기준 약 8×8cm, 최대 8×9cm) ----
+    if(mealsMade.length){
+      const pdt = new Date(w.key+"T00:00:00"); pdt.setDate(pdt.getDate()+i);
+      const pdt7 = new Date(pdt); pdt7.setDate(pdt7.getDate()+7);   // 일주일 후 같은 시간까지 보관
+      const P = {font:{name:"맑은 고딕",sz:9},alignment:{vertical:"center",horizontal:"center",wrapText:true},border:bd};
+      const PL = {...P, alignment:{vertical:"center",horizontal:"left",wrapText:true}};
+      const PT = {...P, font:{name:"맑은 고딕",sz:10,bold:true}, fill:{fgColor:{rgb:"D9D9D9"}}};
+      const presML = txt => String(txt||"").split(/[/\n]/).map(x=>x.trim()).filter(Boolean).join("\n");
+      const presEL = (txt, units) => String(txt||"").split("\n").reduce((a,l)=>{
+        let u = 0; for(const ch of l) u += ch.charCodeAt(0) > 0x2E80 ? 2 : 1;
+        return a + Math.max(1, Math.ceil(u/units));
+      }, 0);
+      const aoa = [], styles = [], heights = [], merges = [];
+      const std = presCfg().std || "";
+      mealsMade.forEach((ml, k)=>{
+        const M = (c1,c2)=>merges.push({s:{r:aoa.length,c:c1},e:{r:aoa.length,c:c2}});
+        const tstr = `시간| ${presTime(ml)}`;
+        const menuL = presML(presMenu(w,rows,i,ml,0));
+        const menuR = ml==="중식" ? presML(presMenu(w,rows,i,ml,1)) : "";
+        // 9pt 글꼴 ≈ 줄당 13px. 상한으로 표 하나가 8×9cm(≈340px)를 넘지 않게 묶는다
+        const menuH = Math.min(150, Math.max(28, Math.max(presEL(menuL,15), presEL(menuR,15))*13 + 6));
+        const stdH = Math.min(78, Math.max(24, presEL(std,32)*13 + 6));
+        M(0,2); aoa.push([`보존식 기록표 (${ml})`,"",""]); styles.push([PT,PT,PT]); heights.push(20);
+        M(1,2); aoa.push(["보존일", presDateStr(pdt), ""]); styles.push([P,P,P]); heights.push(18);
+        aoa.push(["", "온도|", tstr]); styles.push([P,PL,PL]); heights.push(18);
+        aoa.push(["식단명", menuL, menuR]); styles.push([P,P,P]); heights.push(menuH);
+        aoa.push(["담당자", "", tstr]); styles.push([P,P,PL]); heights.push(18);
+        M(1,2); aoa.push(["폐기일", presDateStr(pdt7), ""]); styles.push([P,P,P]); heights.push(18);
+        M(1,2); aoa.push(["관리기준", std, ""]); styles.push([P,P,P]); heights.push(stdH);
+        if(k < mealsMade.length-1){ aoa.push(["","",""]); styles.push([null,null,null]); heights.push(16); }
+      });
+      const ws = XLSX.utils.aoa_to_sheet(aoa);
+      ws["!cols"] = [{wch:9},{wch:17},{wch:17}];   // 3열 합계 ≈ 폭 8cm
+      ws["!merges"] = merges;
+      ws["!rows"] = heights.map(h => h ? {hpx: h} : undefined);
+      aoa.forEach((row,ri)=>row.forEach((_,ci)=>{
+        const addr = XLSX.utils.encode_cell({r:ri,c:ci});
+        if(!ws[addr]) ws[addr] = {t:"s", v:""};
+        if(styles[ri][ci]) ws[addr].s = styles[ri][ci];
+      }));
+      const mm = String(pdt.getMonth()+1).padStart(2,"0"), dd = String(pdt.getDate()).padStart(2,"0");
+      XLSX.utils.book_append_sheet(wb, ws, `${String(pdt.getFullYear()).slice(2)}.${mm}.${dd}(${DAYS[i]}) 보존식`);
+      hfList.push({left:`${pdt.getFullYear()}/${mm}/${dd} ${DAYS[i]}요일`, center:"<보존식 기록표>", right:mealsMade.join(", ")});
     }
   }
   return wb.SheetNames.length ? {wb, hfList} : null;
