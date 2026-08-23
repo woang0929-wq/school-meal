@@ -27,10 +27,19 @@ def norm(s):
     return re.sub(r"\s+", "", s or "")
 
 # ---------- 사전 요약 ----------
+# 작업지시서에서 학습할 때 섞여 들어온 메모성 항목(식수 변동·행사 공지 등)은 요리가 아니므로 제외.
+# 패턴은 2026-08 전수 스캔에서 확인된 52건 전부를 덮고 실제 요리는 하나도 매치하지 않음.
+NOTE_PAT = re.compile(
+    r"\d+\s*명|식사\s*안|안함|없음\.?$|체험학습|현장학습|견학|중간고사|기말고사|졸업생|"
+    r"콘서트|캠핑|외부경기|외부손님|외부교사|확인하기$|체크하기$|식사\s*예정|식사\s*예상|party$", re.I)
 with open(DICT_PATH, encoding="utf-8") as f:
     DIC_FULL = json.load(f)
 dic = []
+_skipped_notes = []
 for d in DIC_FULL:
+    if NOTE_PAT.search(d["요리명"]):
+        _skipped_notes.append(d["요리명"])
+        continue
     dic.append({
         "n": d["요리명"], "m": d["끼니"], "t": d["트랙"], "c": d["등장횟수"],
         "d1": d["최초등장"], "d2": d["최근등장"], "h": d["식수(최근)"],
@@ -39,7 +48,7 @@ for d in DIC_FULL:
         "sv": d["배식지침"], "hist": [x["date"] for x in d["_history"] if x.get("date")],
         "fb": (d.get("피드백이력") or [])[-5:],
     })
-print(f"사전 {len(dic)}항목")
+print(f"사전 {len(dic)}항목 (메모성 항목 {len(_skipped_notes)}건 제외)")
 
 # ---------- 식단표 파싱 (전체 월) ----------
 def add_line(items, notes, heads, i, meal, track, line):

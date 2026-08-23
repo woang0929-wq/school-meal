@@ -1175,7 +1175,9 @@ function isNoteRow(n){
   const t = String(n).trim();
   if(/^식수/.test(t)) return true;                      // 식수[100명]
   if(/^\[.*\]$/.test(t)) return true;                   // [완숙토마토사용], [코셔:야채전]
-  if(/없음$/.test(t)) return true;                       // 조식 없음
+  if(/없음\.?$/.test(t)) return true;                    // 조식 없음, 간식 없음.
+  if(/\d+\s*명/.test(t)) return true;                   // "8명 식사 안함", "추가인원 50명" 등 식수 메모
+  if(/식사\s*안|안함$|체험학습|현장학습|견학/.test(t)) return true;   // 행사·불참 메모
   if(/^[A-Za-z0-9 .&'\-]+$/.test(t)) return true;       // Chuseok Break 등 영문 전용 행
   return false;
 }
